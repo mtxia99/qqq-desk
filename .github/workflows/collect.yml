@@ -1,0 +1,35 @@
+name: 采集行情
+# 工作日定时运行（UTC 时间，GitHub 可能推迟或漏掉）。也可以手动点 Run workflow。
+on:
+  schedule:
+    - cron: "7,17,27,37,47,57 12-21 * * 1-5"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: 运行并保存
+        shell: bash
+        env:
+          DESK_KEY: ${{ secrets.DESK_KEY }}
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          git init -q code && cd code && git fetch -q --depth 1 "$url" "$REF" && git checkout -q FETCH_HEAD && cd ..
+          git clone -q --depth 1 --branch data "$url" old 2>/dev/null || mkdir -p old
+          python3 -m venv env && env/bin/pip install -q --disable-pip-version-check -r code/collector/requirements.txt
+          env/bin/python code/collector/open.py
+          mkdir out && env/bin/python code/collector/collect.py out/market.bin old/market.bin
+          # data 分支只保留最新一份，不积累历史
+          cd out && git init -q -b data && git add market.bin
+          git -c user.name=collector -c user.email=collector@users.noreply.github.com commit -q -m "行情 $(date -u +%FT%TZ)"
+          git push -q -f "$url" data
