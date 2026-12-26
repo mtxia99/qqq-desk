@@ -1,20 +1,10 @@
 name: 隔夜存档
-# 自动运行，不需要手动操作。GitHub 的定时可能推迟或漏掉，所以提前启动、重复安排几次，
-# 先启动的那次等到准确时刻再取，后面的发现已经抓过就直接结束。时间按纽约时间写，夏令时自动处理。
+# 自动运行，不需要手动操作。GitHub 的定时经常晚几个小时，所以全天每半小时安排一次，
+# 不管哪一次先启动，都会等到准确时刻再取；其他的发现不用抓就直接结束。时间按纽约时间写，夏令时自动处理。
 on:
   schedule:
-    - {cron: "41 7 * * 1-5", timezone: America/New_York}
-    - {cron: "13 8 * * 1-5", timezone: America/New_York}
-    - {cron: "43 8 * * 1-5", timezone: America/New_York}
-    - {cron: "11 9 * * 1-5", timezone: America/New_York}
-    - {cron: "43 10 * * 1-5", timezone: America/New_York}
-    - {cron: "23 11 * * 1-5", timezone: America/New_York}
-    - {cron: "47 13 * * 1-5", timezone: America/New_York}
-    - {cron: "17 14 * * 1-5", timezone: America/New_York}
-    - {cron: "49 14 * * 1-5", timezone: America/New_York}
-    - {cron: "21 15 * * 1-5", timezone: America/New_York}
-    - {cron: "42 16 * * 1-5", timezone: America/New_York}
-    - {cron: "23 18 * * 1-5", timezone: America/New_York}
+    - {cron: "7,37 0-16 * * 1-5", timezone: America/New_York}
+    - {cron: "7,37 17-23 * * 0-4", timezone: America/New_York}
   workflow_dispatch:
 permissions:
   contents: write
@@ -24,7 +14,7 @@ concurrency:
 jobs:
   archive:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 358
     steps:
       - name: 运行并保存
         shell: bash
@@ -37,6 +27,18 @@ jobs:
           NOW: ${{ github.event_name == 'workflow_dispatch' && '--now' || '' }}
         run: |
           set -euo pipefail
+          # 离取数还早就先等着。单次最多运行 6 小时，所以太早启动的直接结束，留给后面的
+          if [ -z "$NOW" ]; then
+            now=$((10#$(TZ=America/New_York date +%H) * 60 + 10#$(TZ=America/New_York date +%M)))
+            case "$(TZ=America/New_York date +%F)" in 2027-11-26|2028-07-03|2028-11-24) noon=635;; *) noon=815;; esac
+            if   [ $(TZ=America/New_York date +%u) -gt 5 ]; then echo "周末，结束"; exit 0
+            elif [ $now -lt 255 ]; then echo "太早，结束"; exit 0
+            elif [ $now -lt 415 ]; then w=$((415 - now))
+            elif [ $now -lt 625 ]; then w=0
+            elif [ $now -lt $noon ]; then w=$((noon - now))
+            else w=0; fi
+            echo "等待 $w 分钟"; sleep $((w * 60))
+          fi
           url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
           git init -q code && cd code && git fetch -q --depth 1 "$url" "$REF" && git checkout -q FETCH_HEAD && cd ..
           python3 -m venv env && env/bin/pip install -q --disable-pip-version-check -r code/collector/requirements.txt
