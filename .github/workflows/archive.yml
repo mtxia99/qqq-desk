@@ -1,0 +1,53 @@
+name: 隔夜存档
+# 自动运行，不需要手动操作。GitHub 的定时可能推迟或漏掉，所以提前启动、重复安排几次，
+# 先启动的那次等到准确时刻再取，后面的发现已经抓过就直接结束。时间按纽约时间写，夏令时自动处理。
+on:
+  schedule:
+    - {cron: "41 7 * * 1-5", timezone: America/New_York}
+    - {cron: "13 8 * * 1-5", timezone: America/New_York}
+    - {cron: "43 8 * * 1-5", timezone: America/New_York}
+    - {cron: "11 9 * * 1-5", timezone: America/New_York}
+    - {cron: "43 10 * * 1-5", timezone: America/New_York}
+    - {cron: "23 11 * * 1-5", timezone: America/New_York}
+    - {cron: "47 13 * * 1-5", timezone: America/New_York}
+    - {cron: "17 14 * * 1-5", timezone: America/New_York}
+    - {cron: "49 14 * * 1-5", timezone: America/New_York}
+    - {cron: "21 15 * * 1-5", timezone: America/New_York}
+    - {cron: "42 16 * * 1-5", timezone: America/New_York}
+    - {cron: "23 18 * * 1-5", timezone: America/New_York}
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: archive-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: 运行并保存
+        shell: bash
+        env:
+          DESK_KEY: ${{ secrets.DESK_KEY }}
+          TRADIER_SANDBOX: ${{ secrets.TRADIER_SANDBOX }}
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.sha }}
+          NOW: ${{ github.event_name == 'workflow_dispatch' && '--now' || '' }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          git init -q code && cd code && git fetch -q --depth 1 "$url" "$REF" && git checkout -q FETCH_HEAD && cd ..
+          python3 -m venv env && env/bin/pip install -q --disable-pip-version-check -r code/collector/requirements.txt
+          env/bin/python code/collector/open.py
+          # 只下载目录，不下载以前的文件；第一次运行时新建分支。读取失败就停下，不能当成空的
+          if git ls-remote --exit-code -q "$url" refs/heads/archive >/dev/null; then
+            git clone -q --depth 1 --filter=blob:none --no-checkout --branch archive "$url" archive
+            cd archive && git reset -q && git checkout -q HEAD -- index.json && cd ..
+          elif [ $? -eq 2 ]; then
+            git init -q -b archive archive && git -C archive remote add origin "$url"
+          else
+            exit 1
+          fi
+          env/bin/python -u code/collector/archive.py archive $NOW
