@@ -52,3 +52,4 @@ a{color:var(--info)}
 @media(max-width:359px){.kv{gap:5px 8px}.dist{grid-template-columns:1fr}}
 
 .arch{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}.arch th,.arch td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}.arch th:first-child,.arch td:first-child{text-align:left}.arch .chip{white-space:nowrap}
+.dealer+.dealer{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)}
